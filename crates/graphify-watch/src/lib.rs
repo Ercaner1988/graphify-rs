@@ -442,14 +442,20 @@ mod tests {
         assert_eq!(initial, (root.clone(), out.clone(), None));
 
         std::fs::write(&changed_file, "fn main() {}").unwrap();
+        // Native watchers can report the same file through a different path
+        // spelling (for example, macOS resolves /var to /private/var).
+        let expected = changed_file.canonicalize().unwrap();
         let changed = tokio::time::timeout(Duration::from_secs(15), async {
             loop {
                 let event = rx.recv().await.unwrap();
-                if event
-                    .2
-                    .as_ref()
-                    .is_some_and(|paths| paths.contains(&changed_file))
-                {
+                if event.2.as_ref().is_some_and(|paths| {
+                    paths.iter().any(|path| {
+                        path == &changed_file
+                            || path
+                                .canonicalize()
+                                .is_ok_and(|resolved| resolved == expected)
+                    })
+                }) {
                     break event;
                 }
             }
